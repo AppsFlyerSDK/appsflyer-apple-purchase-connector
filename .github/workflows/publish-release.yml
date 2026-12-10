@@ -119,39 +119,6 @@ jobs:
           
           echo "✅ GitHub release created: $RELEASE_URL"
 
-      - name: Publish to CocoaPods
-        id: cocoapods
-        continue-on-error: true
-        # Skip if in test mode
-        if: steps.extract_version.outputs.test_mode != 'true'
-        env:
-          VERSION: ${{ steps.extract_version.outputs.version }}
-          COCOAPODS_TRUNK_TOKEN: ${{ secrets.COCOAPODS_TRUNK_TOKEN }}
-        run: |
-          set -e
-          
-          # Only attempt if we have the token
-          if [[ -z "$COCOAPODS_TRUNK_TOKEN" ]]; then
-            echo "Skipping CocoaPods publish - no trunk token provided"
-            exit 0
-          fi
-          
-          gem install cocoapods
-          pod repo update
-          pod trunk push PurchaseConnector.podspec --allow-warnings --use-libraries
-          
-          echo "✅ CocoaPods published successfully"
-
-      - name: Report CocoaPods status
-        if: always() && steps.extract_version.outputs.test_mode != 'true'
-        run: |
-          if [[ "${{ steps.cocoapods.outcome }}" == "success" ]]; then
-            echo "✅ CocoaPods: Published successfully"
-          else
-            echo "❌ CocoaPods: Failed to publish"
-            echo "   Manual action required: Run 'pod trunk push PurchaseConnector.podspec' manually"
-          fi
-
       - name: Checkout dynamic repo
         uses: actions/checkout@v3
         with:
@@ -160,8 +127,7 @@ jobs:
           path: dynamic-repo
 
       - name: Download release artifact
-        id: dynamic_pr
-        continue-on-error: true
+        id: dynamic_download
         env:
           VERSION: ${{ steps.extract_version.outputs.version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -174,7 +140,9 @@ jobs:
             --repo AppsFlyerSDK/appsflyer-apple-purchase-connector \
             -p "*dynamic.xcframework.zip"
 
-      - name: Update Package.swift and create tag
+      - name: Update Package.swift, tag, open PR, and create Dynamic release
+        id: dynamic_pr
+        if: steps.dynamic_download.outcome == 'success'
         env:
           VERSION: ${{ steps.extract_version.outputs.version }}
           TEST_MODE: ${{ steps.extract_version.outputs.test_mode }}
@@ -183,54 +151,149 @@ jobs:
         run: |
           set -e
           cd dynamic-repo
-          
+
           # Create version branch
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git checkout -b "release-bump-$VERSION"
-          
+
           # Compute new checksum
           CHECKSUM=$(swift package compute-checksum purchase-connector-dynamic.xcframework.zip)
-          
+
           # Update Package.swift
           sed -i.bak -E \
             -e "s|url: \"[^\"]+\"|url: \"$RELEASE_URL/purchase-connector-dynamic.xcframework.zip\"|" \
             -e "s|checksum: \"[^\"]+\"|checksum: \"$CHECKSUM\"|" \
             Package.swift
-          
-          # Create tag
-          git tag "$VERSION" -m "Release $VERSION"
-          
-          # Commit and push with tag
+          rm -f Package.swift.bak
+
+          # Commit first so the tag points at a commit with the new url + checksum
           git add Package.swift
           git commit -m "chore: bump to $VERSION"
+
+          # Tag AFTER the commit, then push branch and tag
+          git tag "$VERSION" -m "Release $VERSION"
           git push origin "release-bump-$VERSION" --tags
-          
+
           # Create PR with test mode notice if enabled
-          TITLE="chore: bump to $VERSION"
-          BODY="Update for release $VERSION"
-          
+          PR_TITLE="chore: bump to $VERSION"
+          PR_BODY="Update for release $VERSION"
+
           if [[ "$TEST_MODE" == "true" ]]; then
-            TITLE="[TEST] $TITLE"
-            BODY="[TEST MODE] $BODY"
+            PR_TITLE="[TEST] $PR_TITLE"
+            PR_BODY="[TEST MODE] $PR_BODY"
           fi
-          
-          # Create PR
+
           gh pr create --repo AppsFlyerSDK/PurchaseConnector-Dynamic -B main \
-            --title "$TITLE" \
-            --body "$BODY"
-          
+            --head "release-bump-$VERSION" \
+            --title "$PR_TITLE" \
+            --body "$PR_BODY"
+
           echo "✅ Dynamic repo PR created with tag"
+
+          # Create GitHub release on the Dynamic repo
+          REL_TITLE="$VERSION"
+          MAIN_RELEASE_TAG_URL="https://github.com/AppsFlyerSDK/appsflyer-apple-purchase-connector/releases/tag/$VERSION"
+          REL_NOTES=$(printf '%s\n\n%s\n\n%s' \
+            "Purchase Connector Dynamic $VERSION." \
+            "Binary target points to [appsflyer-apple-purchase-connector $VERSION]($MAIN_RELEASE_TAG_URL) (\`purchase-connector-dynamic.xcframework.zip\`)." \
+            "Integration guide: https://github.com/AppsFlyerSDK/appsflyer-apple-purchase-connector")
+
+          if [[ "$TEST_MODE" == "true" ]]; then
+            # Test mode: draft release, never marked Latest
+            REL_TITLE="[TEST] $REL_TITLE"
+            REL_NOTES="[TEST MODE] $REL_NOTES"
+            gh release create "$VERSION" \
+              --repo AppsFlyerSDK/PurchaseConnector-Dynamic \
+              --title "$REL_TITLE" \
+              --notes "$REL_NOTES" \
+              --draft
+          else
+            gh release create "$VERSION" \
+              --repo AppsFlyerSDK/PurchaseConnector-Dynamic \
+              --title "$REL_TITLE" \
+              --notes "$REL_NOTES" \
+              --latest
+          fi
+
+          echo "✅ Dynamic repo release created"
 
       - name: Report Dynamic PR status
         if: always()
         run: |
-          if [[ "${{ steps.dynamic_pr.outcome }}" == "success" ]]; then
-            echo "✅ Dynamic PR: Created successfully"
+          if [[ "${{ steps.dynamic_download.outcome }}" == "success" && "${{ steps.dynamic_pr.outcome }}" == "success" ]]; then
+            echo "✅ Dynamic PR and release: Created successfully"
           else
-            echo "❌ Dynamic PR: Failed to create"
-            echo "   Manual action required: Create PR manually in PurchaseConnector-Dynamic repo"
+            echo "❌ Dynamic PR/release: Failed to create"
+            echo "   Manual action required: Create PR and release manually in PurchaseConnector-Dynamic repo"
           fi
+
+      - name: Notify Slack
+        id: slack
+        if: success()
+        env:
+          VERSION: ${{ steps.extract_version.outputs.version }}
+          TEST_MODE: ${{ steps.extract_version.outputs.test_mode }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_URL }}
+        run: |
+          set -e
+
+          if [[ -z "$SLACK_WEBHOOK_URL" ]]; then
+            echo "ERROR: SLACK_WEBHOOK_URL secret is missing or empty; cannot notify #mobile_releases" >&2
+            exit 1
+          fi
+
+          PREFIX=""
+          RELEASE_TYPE="Production"
+          if [[ "$TEST_MODE" == "true" ]]; then
+            PREFIX=":test_tube: *[TEST]* "
+            RELEASE_TYPE="TEST"
+          fi
+
+          BASE="https://github.com/AppsFlyerSDK/appsflyer-apple-purchase-connector"
+          RAW="https://raw.githubusercontent.com/AppsFlyerSDK/appsflyer-apple-purchase-connector/main/Carthage"
+
+          # Structured fields for the #mobile_releases Slack workflow bot.
+          PAYLOAD=$(jq -n \
+            --arg product "Purchase Connector" \
+            --arg version "$VERSION" \
+            --arg release_type "$RELEASE_TYPE" \
+            --arg prefix "$PREFIX" \
+            --arg github_release_url "${BASE}/releases/tag/${VERSION}" \
+            --arg spm_static "$BASE" \
+            --arg spm_dynamic "https://github.com/AppsFlyerSDK/PurchaseConnector-Dynamic" \
+            --arg spm_products "n/a" \
+            --arg carthage_static "${RAW}/purchase-connector-static.json" \
+            --arg carthage_dynamic "${RAW}/purchase-connector-dynamic.json" \
+            --arg carthage_strict "n/a" \
+            '{
+              product: $product,
+              version: $version,
+              release_type: $release_type,
+              prefix: $prefix,
+              github_release_url: $github_release_url,
+              spm_static: $spm_static,
+              spm_dynamic: $spm_dynamic,
+              spm_products: $spm_products,
+              carthage_static: $carthage_static,
+              carthage_dynamic: $carthage_dynamic,
+              carthage_strict: $carthage_strict
+            }')
+
+          HTTP_CODE=$(curl -sS -o /tmp/slack_response.txt -w '%{http_code}' \
+            -X POST -H 'Content-type: application/json' \
+            --data "$PAYLOAD" "$SLACK_WEBHOOK_URL") || {
+              echo "ERROR: curl failed posting to Slack" >&2
+              exit 1
+            }
+
+          if [[ ! "$HTTP_CODE" =~ ^2[0-9][0-9]$ ]]; then
+            echo "ERROR: Slack webhook returned HTTP $HTTP_CODE" >&2
+            cat /tmp/slack_response.txt >&2 || true
+            exit 1
+          fi
+
+          echo "✅ Slack notified (HTTP $HTTP_CODE)"
 
       - name: Workflow Summary
         if: always()
@@ -245,20 +308,20 @@ jobs:
           echo "**Mode**: $([ "$TEST_MODE" == "true" ] && echo "TEST" || echo "PRODUCTION")" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
           
-          # CocoaPods status
-          if [[ "$TEST_MODE" == "true" ]]; then
-            echo "⏭️ **CocoaPods**: Skipped (test mode)" >> $GITHUB_STEP_SUMMARY
-          elif [[ "${{ steps.cocoapods.outcome }}" == "success" ]]; then
-            echo "✅ **CocoaPods**: Published" >> $GITHUB_STEP_SUMMARY
-          else
-            echo "❌ **CocoaPods**: Failed - Manual action required" >> $GITHUB_STEP_SUMMARY
-          fi
-          
           # Dynamic PR status
-          if [[ "${{ steps.dynamic_pr.outcome }}" == "success" ]]; then
-            echo "✅ **Dynamic PR**: Created" >> $GITHUB_STEP_SUMMARY
+          if [[ "${{ steps.dynamic_download.outcome }}" == "success" && "${{ steps.dynamic_pr.outcome }}" == "success" ]]; then
+            echo "✅ **Dynamic PR and release**: Created" >> $GITHUB_STEP_SUMMARY
           else
-            echo "❌ **Dynamic PR**: Failed - Manual action required" >> $GITHUB_STEP_SUMMARY
+            echo "❌ **Dynamic PR and release**: Failed - Manual action required" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          # Slack status
+          if [[ "${{ steps.slack.outcome }}" == "success" ]]; then
+            echo "✅ **Slack (#mobile_releases)**: Notified" >> $GITHUB_STEP_SUMMARY
+          elif [[ "${{ steps.slack.outcome }}" == "skipped" ]]; then
+            echo "⏭️ **Slack (#mobile_releases)**: Skipped (earlier step failed)" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ **Slack (#mobile_releases)**: Failed - check SLACK_WEBHOOK_URL" >> $GITHUB_STEP_SUMMARY
           fi
           
           echo "" >> $GITHUB_STEP_SUMMARY
