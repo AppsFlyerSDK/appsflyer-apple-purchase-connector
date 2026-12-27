@@ -96,9 +96,9 @@ Pick **one** package; keep `import PurchaseConnector` / `import AppsFlyerLib`:
 
 - **Static (IDFA):** this repo → product `PurchaseConnector` (pins [AppsFlyerFramework-Static](https://github.com/AppsFlyerSDK/AppsFlyerFramework-Static))
 - **Strict (no IDFA):** [PurchaseConnector-Strict](https://github.com/AppsFlyerSDK/PurchaseConnector-Strict) → product `PurchaseConnector-Strict` (pins [AppsFlyerFramework-Strict](https://github.com/AppsFlyerSDK/AppsFlyerFramework-Strict); same static PC binary)
-- **Dynamic:** [PurchaseConnector-Dynamic](https://github.com/AppsFlyerSDK/PurchaseConnector-Dynamic)
+- **Dynamic:** [PurchaseConnector-Dynamic](https://github.com/AppsFlyerSDK/PurchaseConnector-Dynamic) → product `PurchaseConnector-Dynamic` (does not pin AppsFlyerLib)
 
-Do not mix Static and Strict AppsFlyerLib products on the same app target. For Carthage, add AppsFlyerLib from [AppsFlyerFramework](https://github.com/AppsFlyerSDK/AppsFlyerFramework) separately.
+Do not mix Static and Strict AppsFlyerLib products on the same app target. Add an AppsFlyerLib product to the app target for SPM; for Carthage, add AppsFlyerLib from [AppsFlyerFramework](https://github.com/AppsFlyerSDK/AppsFlyerFramework) separately.
 
 ## <a id="storekit2-overview"> StoreKit 2 Overview (Beta)
 StoreKit 2, introduced by Apple, offers a modern Swift-first API for managing in-app purchases. It simplifies tasks such as fetching product information, handling transactions, and managing subscriptions by leveraging Swift concurrency features like async/await. Additionally, StoreKit 2 provides enhanced tools for testing and debugging in-app purchases, improving the overall developer experience. ￼

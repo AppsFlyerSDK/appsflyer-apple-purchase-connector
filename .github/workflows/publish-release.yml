@@ -199,24 +199,27 @@ jobs:
             "Binary target points to [appsflyer-apple-purchase-connector $VERSION]($MAIN_RELEASE_TAG_URL) (\`purchase-connector-dynamic.xcframework.zip\`)." \
             "Integration guide: https://github.com/AppsFlyerSDK/appsflyer-apple-purchase-connector")
 
-          if [[ "$TEST_MODE" == "true" ]]; then
-            # Test mode: draft release, never marked Latest
-            REL_TITLE="[TEST] $REL_TITLE"
-            REL_NOTES="[TEST MODE] $REL_NOTES"
-            gh release create "$VERSION" \
-              --repo AppsFlyerSDK/PurchaseConnector-Dynamic \
-              --title "$REL_TITLE" \
-              --notes "$REL_NOTES" \
-              --draft
+          if gh release view "$VERSION" --repo AppsFlyerSDK/PurchaseConnector-Dynamic >/dev/null 2>&1; then
+            echo "⏭️ Dynamic release $VERSION already exists; skipping create"
           else
-            gh release create "$VERSION" \
-              --repo AppsFlyerSDK/PurchaseConnector-Dynamic \
-              --title "$REL_TITLE" \
-              --notes "$REL_NOTES" \
-              --latest
+            if [[ "$TEST_MODE" == "true" ]]; then
+              # Test mode: draft release, never marked Latest
+              REL_TITLE="[TEST] $REL_TITLE"
+              REL_NOTES="[TEST MODE] $REL_NOTES"
+              gh release create "$VERSION" \
+                --repo AppsFlyerSDK/PurchaseConnector-Dynamic \
+                --title "$REL_TITLE" \
+                --notes "$REL_NOTES" \
+                --draft
+            else
+              gh release create "$VERSION" \
+                --repo AppsFlyerSDK/PurchaseConnector-Dynamic \
+                --title "$REL_TITLE" \
+                --notes "$REL_NOTES" \
+                --latest
+            fi
+            echo "✅ Dynamic repo release created"
           fi
-
-          echo "✅ Dynamic repo release created"
 
       - name: Report Dynamic PR status
         if: always()
@@ -229,6 +232,7 @@ jobs:
           fi
 
       - name: Checkout strict repo
+        continue-on-error: true
         uses: actions/checkout@v4
         with:
           repository: AppsFlyerSDK/PurchaseConnector-Strict
@@ -237,6 +241,7 @@ jobs:
 
       - name: Download static artifact for Strict
         id: strict_download
+        continue-on-error: true
         env:
           VERSION: ${{ steps.extract_version.outputs.version }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -257,6 +262,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.PC_STRICT_TOKEN }}
         run: |
           set -e
+          AF_VERSION=$(grep '^appsflyer_framework_version=' "$GITHUB_WORKSPACE/.release-variables" | cut -d'=' -f2 | tr -d '[:space:]')
           cd strict-repo
 
           git config user.name "github-actions"
@@ -267,7 +273,7 @@ jobs:
           sed -i.bak -E \
             -e "s|url: \"[^\"]+\"|url: \"$RELEASE_URL/purchase-connector-static.xcframework.zip\"|" \
             -e "s|checksum: \"[^\"]+\"|checksum: \"$CHECKSUM\"|" \
-            -e "s|(AppsFlyerFramework-Strict\.git\", exact: \")([0-9]+\.[0-9]+\.[0-9]+)(\")|\1${VERSION}\3|" \
+            -e "s|(AppsFlyerFramework-Strict\.git\", exact: \")([0-9]+\.[0-9]+\.[0-9]+)(\")|\1${AF_VERSION}\3|" \
             Package.swift
           rm -f Package.swift.bak
 
@@ -293,20 +299,24 @@ jobs:
             "Purchase Connector Strict $VERSION." \
             "Binary target points to [appsflyer-apple-purchase-connector $VERSION]($MAIN_RELEASE_TAG_URL) (\`purchase-connector-static.xcframework.zip\`); pins AppsFlyerFramework-Strict \`$VERSION\`." \
             "Integration guide: https://github.com/AppsFlyerSDK/appsflyer-apple-purchase-connector")
-          if [[ "$TEST_MODE" == "true" ]]; then
-            REL_TITLE="[TEST] $REL_TITLE"
-            REL_NOTES="[TEST MODE] $REL_NOTES"
-            gh release create "$VERSION" \
-              --repo AppsFlyerSDK/PurchaseConnector-Strict \
-              --title "$REL_TITLE" \
-              --notes "$REL_NOTES" \
-              --draft
+          if gh release view "$VERSION" --repo AppsFlyerSDK/PurchaseConnector-Strict >/dev/null 2>&1; then
+            echo "⏭️ Strict release $VERSION already exists; skipping create"
           else
-            gh release create "$VERSION" \
-              --repo AppsFlyerSDK/PurchaseConnector-Strict \
-              --title "$REL_TITLE" \
-              --notes "$REL_NOTES" \
-              --latest
+            if [[ "$TEST_MODE" == "true" ]]; then
+              REL_TITLE="[TEST] $REL_TITLE"
+              REL_NOTES="[TEST MODE] $REL_NOTES"
+              gh release create "$VERSION" \
+                --repo AppsFlyerSDK/PurchaseConnector-Strict \
+                --title "$REL_TITLE" \
+                --notes "$REL_NOTES" \
+                --draft
+            else
+              gh release create "$VERSION" \
+                --repo AppsFlyerSDK/PurchaseConnector-Strict \
+                --title "$REL_TITLE" \
+                --notes "$REL_NOTES" \
+                --latest
+            fi
           fi
 
       - name: Notify Slack
@@ -399,7 +409,9 @@ jobs:
           fi
 
           # Strict PR status
-          if [[ "${{ steps.strict_download.outcome }}" == "success" && "${{ steps.strict_pr.outcome }}" == "success" ]]; then
+          if [[ -z "${{ steps.strict_download.outcome }}" || -z "${{ steps.strict_pr.outcome }}" ]]; then
+            echo "⏭️ **Strict PR and release**: Skipped" >> $GITHUB_STEP_SUMMARY
+          elif [[ "${{ steps.strict_download.outcome }}" == "success" && "${{ steps.strict_pr.outcome }}" == "success" ]]; then
             echo "✅ **Strict PR and release**: Created" >> $GITHUB_STEP_SUMMARY
           else
             echo "❌ **Strict PR and release**: Failed - Manual action required (repo + PC_STRICT_TOKEN)" >> $GITHUB_STEP_SUMMARY
