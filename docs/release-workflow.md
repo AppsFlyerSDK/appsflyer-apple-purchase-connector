@@ -58,11 +58,9 @@ No automated environment protection. A team member reviews the auto-generated PR
 1. Re-extracts the PC version from the merged branch name and verifies the tag exists.
 2. Runs `scripts/zip_artifacts.sh` to produce `purchase-connector-static.xcframework.zip` and `purchase-connector-dynamic.xcframework.zip`.
 3. Creates a GitHub release at the existing tag and attaches both zips.
-4. Checks out `AppsFlyerSDK/PurchaseConnector-Dynamic`, downloads the dynamic zip, computes its checksum, commits the `Package.swift` bump, tags `X.Y.Z` on that commit, opens a PR, and creates the Dynamic GitHub release as Latest (draft when targeting `test-main`).
-5. Checks out `AppsFlyerSDK/PurchaseConnector-Strict` (secret `PC_STRICT_TOKEN`), downloads the **static** zip, bumps `Package.swift` (static zip URL + checksum + `AppsFlyerFramework-Strict` exact pin from `.release-variables`), tags, opens a PR, and creates the Strict GitHub release as Latest (draft when targeting `test-main`).
-6. Posts the release note to Slack `#mobile_releases` via `SLACK_WEBHOOK_URL` (includes `spm_strict`). Missing webhook or a non-2xx response fails the job.
-
-Requires Actions secret `PC_STRICT_TOKEN` on this repo (same role as `PC_DYNAMIC_TOKEN`) and the public `AppsFlyerSDK/PurchaseConnector-Strict` mirror.
+4. Updates `PurchaseConnector-Dynamic` (dynamic zip → Package.swift bump → tag → PR → Latest release; draft on `test-main`).
+5. Updates `PurchaseConnector-Strict` via `PC_STRICT_TOKEN` (static zip + AppsFlyerFramework-Strict `$VERSION` pin → same bump/PR/release flow).
+6. Slack `#mobile_releases` via `SLACK_WEBHOOK_URL` (includes `spm_strict`); missing webhook fails the job.
 
 ## Full lifecycle diagram
 

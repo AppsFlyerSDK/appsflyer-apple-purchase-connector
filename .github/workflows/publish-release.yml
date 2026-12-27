@@ -235,7 +235,7 @@ jobs:
           token: ${{ secrets.PC_STRICT_TOKEN }}
           path: strict-repo
 
-      - name: Download static release artifact for Strict
+      - name: Download static artifact for Strict
         id: strict_download
         env:
           VERSION: ${{ steps.extract_version.outputs.version }}
@@ -243,8 +243,6 @@ jobs:
         run: |
           set -e
           cd strict-repo
-
-          # Same static XCFramework the main SPM package ships; Strict only changes the AF pin.
           gh release download "$VERSION" \
             --repo AppsFlyerSDK/appsflyer-apple-purchase-connector \
             -p "*static.xcframework.zip"
@@ -261,55 +259,40 @@ jobs:
           set -e
           cd strict-repo
 
-          # AF pin follows .release-variables (may differ from PC version on rare releases).
-          AF_VERSION=$(grep '^appsflyer_framework_version=' ../.release-variables | cut -d'=' -f2 | tr -d '[:space:]')
-          if ! [[ "$AF_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "ERROR: Invalid appsflyer_framework_version in .release-variables: '$AF_VERSION'" >&2
-            exit 1
-          fi
-
           git config user.name "github-actions"
           git config user.email "actions@github.com"
           git checkout -b "release-bump-$VERSION"
 
           CHECKSUM=$(swift package compute-checksum purchase-connector-static.xcframework.zip)
-
           sed -i.bak -E \
             -e "s|url: \"[^\"]+\"|url: \"$RELEASE_URL/purchase-connector-static.xcframework.zip\"|" \
             -e "s|checksum: \"[^\"]+\"|checksum: \"$CHECKSUM\"|" \
-            -e "s|(AppsFlyerFramework-Strict\.git\", exact: \")([0-9]+\.[0-9]+\.[0-9]+)(\")|\1${AF_VERSION}\3|" \
+            -e "s|(AppsFlyerFramework-Strict\.git\", exact: \")([0-9]+\.[0-9]+\.[0-9]+)(\")|\1${VERSION}\3|" \
             Package.swift
           rm -f Package.swift.bak
 
           git add Package.swift
           git commit -m "chore: bump to $VERSION"
-
           git tag "$VERSION" -m "Release $VERSION"
           git push origin "release-bump-$VERSION" --tags
 
           PR_TITLE="chore: bump to $VERSION"
-          PR_BODY="Update for release $VERSION (static PC zip + AppsFlyerFramework-Strict ${AF_VERSION})"
-
+          PR_BODY="Update for release $VERSION"
           if [[ "$TEST_MODE" == "true" ]]; then
             PR_TITLE="[TEST] $PR_TITLE"
             PR_BODY="[TEST MODE] $PR_BODY"
           fi
-
           gh pr create --repo AppsFlyerSDK/PurchaseConnector-Strict -B main \
             --head "release-bump-$VERSION" \
             --title "$PR_TITLE" \
             --body "$PR_BODY"
 
-          echo "✅ Strict repo PR created with tag"
-
           REL_TITLE="$VERSION"
           MAIN_RELEASE_TAG_URL="https://github.com/AppsFlyerSDK/appsflyer-apple-purchase-connector/releases/tag/$VERSION"
-          REL_NOTES=$(printf '%s\n\n%s\n\n%s\n\n%s' \
+          REL_NOTES=$(printf '%s\n\n%s\n\n%s' \
             "Purchase Connector Strict $VERSION." \
-            "Binary target points to [appsflyer-apple-purchase-connector $VERSION]($MAIN_RELEASE_TAG_URL) (\`purchase-connector-static.xcframework.zip\`)." \
-            "Pins AppsFlyerFramework-Strict exact ${AF_VERSION}." \
+            "Binary target points to [appsflyer-apple-purchase-connector $VERSION]($MAIN_RELEASE_TAG_URL) (\`purchase-connector-static.xcframework.zip\`); pins AppsFlyerFramework-Strict \`$VERSION\`." \
             "Integration guide: https://github.com/AppsFlyerSDK/appsflyer-apple-purchase-connector")
-
           if [[ "$TEST_MODE" == "true" ]]; then
             REL_TITLE="[TEST] $REL_TITLE"
             REL_NOTES="[TEST MODE] $REL_NOTES"
@@ -324,19 +307,6 @@ jobs:
               --title "$REL_TITLE" \
               --notes "$REL_NOTES" \
               --latest
-          fi
-
-          echo "✅ Strict repo release created"
-
-      - name: Report Strict PR status
-        if: always()
-        run: |
-          if [[ "${{ steps.strict_download.outcome }}" == "success" && "${{ steps.strict_pr.outcome }}" == "success" ]]; then
-            echo "✅ Strict PR and release: Created successfully"
-          else
-            echo "❌ Strict PR/release: Failed to create"
-            echo "   Manual action required: Create PR and release manually in PurchaseConnector-Strict repo"
-            echo "   Ensure PC_STRICT_TOKEN is set on this repo"
           fi
 
       - name: Notify Slack
