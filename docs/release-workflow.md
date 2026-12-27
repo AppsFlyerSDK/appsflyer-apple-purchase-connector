@@ -62,7 +62,7 @@ No automated environment protection. A team member reviews the auto-generated PR
 5. Checks out `AppsFlyerSDK/PurchaseConnector-Strict` (secret `PC_STRICT_TOKEN`), downloads the **static** zip, bumps `Package.swift` (static zip URL + checksum + `AppsFlyerFramework-Strict` exact pin from `.release-variables`), tags, opens a PR, and creates the Strict GitHub release as Latest (draft when targeting `test-main`).
 6. Posts the release note to Slack `#mobile_releases` via `SLACK_WEBHOOK_URL` (includes `spm_strict`). Missing webhook or a non-2xx response fails the job.
 
-One-time Strict mirror setup: create the public `PurchaseConnector-Strict` repo in the AppsFlyerSDK org, add `PC_STRICT_TOKEN` on this repo (same role as `PC_DYNAMIC_TOKEN`), then run `./scripts/bootstrap-strict-spm-repo.sh`.
+Requires Actions secret `PC_STRICT_TOKEN` on this repo (same role as `PC_DYNAMIC_TOKEN`) and the public `AppsFlyerSDK/PurchaseConnector-Strict` mirror.
 
 ## Full lifecycle diagram
 

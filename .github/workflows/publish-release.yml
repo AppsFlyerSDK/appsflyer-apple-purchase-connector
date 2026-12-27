@@ -20,7 +20,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
@@ -120,7 +120,7 @@ jobs:
           echo "✅ GitHub release created: $RELEASE_URL"
 
       - name: Checkout dynamic repo
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
         with:
           repository: AppsFlyerSDK/PurchaseConnector-Dynamic
           token: ${{ secrets.PC_DYNAMIC_TOKEN }}
@@ -229,7 +229,7 @@ jobs:
           fi
 
       - name: Checkout strict repo
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
         with:
           repository: AppsFlyerSDK/PurchaseConnector-Strict
           token: ${{ secrets.PC_STRICT_TOKEN }}
@@ -336,7 +336,7 @@ jobs:
           else
             echo "❌ Strict PR/release: Failed to create"
             echo "   Manual action required: Create PR and release manually in PurchaseConnector-Strict repo"
-            echo "   Ensure repo exists and PC_STRICT_TOKEN is set (see scripts/bootstrap-strict-spm-repo.sh)"
+            echo "   Ensure PC_STRICT_TOKEN is set on this repo"
           fi
 
       - name: Notify Slack
