@@ -90,13 +90,15 @@ Then open project folder in the terminal and use command `carthage update --use-
 
 More reference on Carthage binary artifacts integration [here](https://github.com/Carthage/Carthage/blob/master/Documentation/Artifacts.md).
 
-## <a id="spm">  Adding The Connector To Your Project via SPM: 
-Please, follow standard SPM dependency manager instructions.
+## <a id="spm">  Adding The Connector To Your Project via SPM:
 
-> *Note: This repository contains statically linked `PurchaseConnector.xcframework`. If you want to use dynamic .xcframework, please integrate it for SPM from this repository:
-https://github.com/AppsFlyerSDK/PurchaseConnector-Dynamic* 
+Pick **one** package; keep `import PurchaseConnector` / `import AppsFlyerLib`:
 
-> *Note: as PurchaseConnector has a dependency on [AppsFlyerLib framework](https://github.com/AppsFlyerSDK/AppsFlyerFramework), please, make sure to integrate it as well for Carthage and SPM.*
+- **Static (IDFA):** this repo → product `PurchaseConnector` (pins [AppsFlyerFramework-Static](https://github.com/AppsFlyerSDK/AppsFlyerFramework-Static))
+- **Strict (no IDFA):** [PurchaseConnector-Strict](https://github.com/AppsFlyerSDK/PurchaseConnector-Strict) → product `PurchaseConnector-Strict` (pins [AppsFlyerFramework-Strict](https://github.com/AppsFlyerSDK/AppsFlyerFramework-Strict); same static PC binary)
+- **Dynamic:** [PurchaseConnector-Dynamic](https://github.com/AppsFlyerSDK/PurchaseConnector-Dynamic) → product `PurchaseConnector-Dynamic` (does not pin AppsFlyerLib)
+
+Do not mix Static and Strict AppsFlyerLib products on the same app target. Add an AppsFlyerLib product to the app target for SPM; for Carthage, add AppsFlyerLib from [AppsFlyerFramework](https://github.com/AppsFlyerSDK/AppsFlyerFramework) separately.
 
 ## <a id="storekit2-overview"> StoreKit 2 Overview (Beta)
 StoreKit 2, introduced by Apple, offers a modern Swift-first API for managing in-app purchases. It simplifies tasks such as fetching product information, handling transactions, and managing subscriptions by leveraging Swift concurrency features like async/await. Additionally, StoreKit 2 provides enhanced tools for testing and debugging in-app purchases, improving the overall developer experience. ￼

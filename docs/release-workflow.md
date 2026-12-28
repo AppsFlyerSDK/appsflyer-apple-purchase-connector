@@ -58,8 +58,9 @@ No automated environment protection. A team member reviews the auto-generated PR
 1. Re-extracts the PC version from the merged branch name and verifies the tag exists.
 2. Runs `scripts/zip_artifacts.sh` to produce `purchase-connector-static.xcframework.zip` and `purchase-connector-dynamic.xcframework.zip`.
 3. Creates a GitHub release at the existing tag and attaches both zips.
-4. Checks out `AppsFlyerSDK/PurchaseConnector-Dynamic`, downloads the dynamic zip, computes its checksum, commits the `Package.swift` bump, tags `X.Y.Z` on that commit, opens a PR, and creates the Dynamic GitHub release as Latest (draft when targeting `test-main`).
-5. Posts the release note to Slack `#mobile_releases` via `SLACK_WEBHOOK_URL`. Missing webhook or a non-2xx response fails the job.
+4. Updates `PurchaseConnector-Dynamic` (dynamic zip → Package.swift bump → tag → PR → Latest release; draft on `test-main`).
+5. Updates `PurchaseConnector-Strict` via `PC_STRICT_TOKEN` (static zip + AppsFlyerFramework-Strict `$VERSION` pin → same bump/PR/release flow).
+6. Slack `#mobile_releases` via `SLACK_WEBHOOK_URL` (includes `spm_strict`); missing webhook fails the job.
 
 ## Full lifecycle diagram
 
@@ -88,8 +89,9 @@ Update .release-variables → commit XCFrameworks + file → push releases/6.x.x
   2. Zip XCFrameworks (static + dynamic)
   3. Create GitHub release, attach zips
   4. Update PurchaseConnector-Dynamic (Package.swift commit → tag → PR → Latest release)
-  5. Slack #mobile_releases (fail-loud)
+  5. Update PurchaseConnector-Strict (static zip + AF Strict pin → tag → PR → Latest release)
+  6. Slack #mobile_releases (fail-loud)
           │
           ▼
-Release live on GitHub and Swift Package Manager (static + Dynamic)
+Release live on GitHub and Swift Package Manager (static + Dynamic + Strict)
 ```

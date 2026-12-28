@@ -20,7 +20,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
         with:
           fetch-depth: 0
 
@@ -120,7 +120,7 @@ jobs:
           echo "✅ GitHub release created: $RELEASE_URL"
 
       - name: Checkout dynamic repo
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
         with:
           repository: AppsFlyerSDK/PurchaseConnector-Dynamic
           token: ${{ secrets.PC_DYNAMIC_TOKEN }}
@@ -199,24 +199,27 @@ jobs:
             "Binary target points to [appsflyer-apple-purchase-connector $VERSION]($MAIN_RELEASE_TAG_URL) (\`purchase-connector-dynamic.xcframework.zip\`)." \
             "Integration guide: https://github.com/AppsFlyerSDK/appsflyer-apple-purchase-connector")
 
-          if [[ "$TEST_MODE" == "true" ]]; then
-            # Test mode: draft release, never marked Latest
-            REL_TITLE="[TEST] $REL_TITLE"
-            REL_NOTES="[TEST MODE] $REL_NOTES"
-            gh release create "$VERSION" \
-              --repo AppsFlyerSDK/PurchaseConnector-Dynamic \
-              --title "$REL_TITLE" \
-              --notes "$REL_NOTES" \
-              --draft
+          if gh release view "$VERSION" --repo AppsFlyerSDK/PurchaseConnector-Dynamic >/dev/null 2>&1; then
+            echo "⏭️ Dynamic release $VERSION already exists; skipping create"
           else
-            gh release create "$VERSION" \
-              --repo AppsFlyerSDK/PurchaseConnector-Dynamic \
-              --title "$REL_TITLE" \
-              --notes "$REL_NOTES" \
-              --latest
+            if [[ "$TEST_MODE" == "true" ]]; then
+              # Test mode: draft release, never marked Latest
+              REL_TITLE="[TEST] $REL_TITLE"
+              REL_NOTES="[TEST MODE] $REL_NOTES"
+              gh release create "$VERSION" \
+                --repo AppsFlyerSDK/PurchaseConnector-Dynamic \
+                --title "$REL_TITLE" \
+                --notes "$REL_NOTES" \
+                --draft
+            else
+              gh release create "$VERSION" \
+                --repo AppsFlyerSDK/PurchaseConnector-Dynamic \
+                --title "$REL_TITLE" \
+                --notes "$REL_NOTES" \
+                --latest
+            fi
+            echo "✅ Dynamic repo release created"
           fi
-
-          echo "✅ Dynamic repo release created"
 
       - name: Report Dynamic PR status
         if: always()
@@ -226,6 +229,94 @@ jobs:
           else
             echo "❌ Dynamic PR/release: Failed to create"
             echo "   Manual action required: Create PR and release manually in PurchaseConnector-Dynamic repo"
+          fi
+
+      - name: Checkout strict repo
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: AppsFlyerSDK/PurchaseConnector-Strict
+          token: ${{ secrets.PC_STRICT_TOKEN }}
+          path: strict-repo
+
+      - name: Download static artifact for Strict
+        id: strict_download
+        continue-on-error: true
+        env:
+          VERSION: ${{ steps.extract_version.outputs.version }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          cd strict-repo
+          gh release download "$VERSION" \
+            --repo AppsFlyerSDK/appsflyer-apple-purchase-connector \
+            -p "*static.xcframework.zip"
+
+      - name: Update Package.swift, tag, open PR, and create Strict release
+        id: strict_pr
+        if: steps.strict_download.outcome == 'success'
+        env:
+          VERSION: ${{ steps.extract_version.outputs.version }}
+          TEST_MODE: ${{ steps.extract_version.outputs.test_mode }}
+          RELEASE_URL: ${{ steps.create_release.outputs.release_url }}
+          GITHUB_TOKEN: ${{ secrets.PC_STRICT_TOKEN }}
+        run: |
+          set -e
+          AF_VERSION=$(grep '^appsflyer_framework_version=' "$GITHUB_WORKSPACE/.release-variables" | cut -d'=' -f2 | tr -d '[:space:]')
+          cd strict-repo
+
+          git config user.name "github-actions"
+          git config user.email "actions@github.com"
+          git checkout -b "release-bump-$VERSION"
+
+          CHECKSUM=$(swift package compute-checksum purchase-connector-static.xcframework.zip)
+          sed -i.bak -E \
+            -e "s|url: \"[^\"]+\"|url: \"$RELEASE_URL/purchase-connector-static.xcframework.zip\"|" \
+            -e "s|checksum: \"[^\"]+\"|checksum: \"$CHECKSUM\"|" \
+            -e "s|(AppsFlyerFramework-Strict\.git\", exact: \")([0-9]+\.[0-9]+\.[0-9]+)(\")|\1${AF_VERSION}\3|" \
+            Package.swift
+          rm -f Package.swift.bak
+
+          git add Package.swift
+          git commit -m "chore: bump to $VERSION"
+          git tag "$VERSION" -m "Release $VERSION"
+          git push origin "release-bump-$VERSION" --tags
+
+          PR_TITLE="chore: bump to $VERSION"
+          PR_BODY="Update for release $VERSION"
+          if [[ "$TEST_MODE" == "true" ]]; then
+            PR_TITLE="[TEST] $PR_TITLE"
+            PR_BODY="[TEST MODE] $PR_BODY"
+          fi
+          gh pr create --repo AppsFlyerSDK/PurchaseConnector-Strict -B main \
+            --head "release-bump-$VERSION" \
+            --title "$PR_TITLE" \
+            --body "$PR_BODY"
+
+          REL_TITLE="$VERSION"
+          MAIN_RELEASE_TAG_URL="https://github.com/AppsFlyerSDK/appsflyer-apple-purchase-connector/releases/tag/$VERSION"
+          REL_NOTES=$(printf '%s\n\n%s\n\n%s' \
+            "Purchase Connector Strict $VERSION." \
+            "Binary target points to [appsflyer-apple-purchase-connector $VERSION]($MAIN_RELEASE_TAG_URL) (\`purchase-connector-static.xcframework.zip\`); pins AppsFlyerFramework-Strict \`$VERSION\`." \
+            "Integration guide: https://github.com/AppsFlyerSDK/appsflyer-apple-purchase-connector")
+          if gh release view "$VERSION" --repo AppsFlyerSDK/PurchaseConnector-Strict >/dev/null 2>&1; then
+            echo "⏭️ Strict release $VERSION already exists; skipping create"
+          else
+            if [[ "$TEST_MODE" == "true" ]]; then
+              REL_TITLE="[TEST] $REL_TITLE"
+              REL_NOTES="[TEST MODE] $REL_NOTES"
+              gh release create "$VERSION" \
+                --repo AppsFlyerSDK/PurchaseConnector-Strict \
+                --title "$REL_TITLE" \
+                --notes "$REL_NOTES" \
+                --draft
+            else
+              gh release create "$VERSION" \
+                --repo AppsFlyerSDK/PurchaseConnector-Strict \
+                --title "$REL_TITLE" \
+                --notes "$REL_NOTES" \
+                --latest
+            fi
           fi
 
       - name: Notify Slack
@@ -262,6 +353,7 @@ jobs:
             --arg github_release_url "${BASE}/releases/tag/${VERSION}" \
             --arg spm_static "$BASE" \
             --arg spm_dynamic "https://github.com/AppsFlyerSDK/PurchaseConnector-Dynamic" \
+            --arg spm_strict "https://github.com/AppsFlyerSDK/PurchaseConnector-Strict" \
             --arg spm_products "n/a" \
             --arg carthage_static "${RAW}/purchase-connector-static.json" \
             --arg carthage_dynamic "${RAW}/purchase-connector-dynamic.json" \
@@ -274,6 +366,7 @@ jobs:
               github_release_url: $github_release_url,
               spm_static: $spm_static,
               spm_dynamic: $spm_dynamic,
+              spm_strict: $spm_strict,
               spm_products: $spm_products,
               carthage_static: $carthage_static,
               carthage_dynamic: $carthage_dynamic,
@@ -313,6 +406,15 @@ jobs:
             echo "✅ **Dynamic PR and release**: Created" >> $GITHUB_STEP_SUMMARY
           else
             echo "❌ **Dynamic PR and release**: Failed - Manual action required" >> $GITHUB_STEP_SUMMARY
+          fi
+
+          # Strict PR status
+          if [[ -z "${{ steps.strict_download.outcome }}" || -z "${{ steps.strict_pr.outcome }}" ]]; then
+            echo "⏭️ **Strict PR and release**: Skipped" >> $GITHUB_STEP_SUMMARY
+          elif [[ "${{ steps.strict_download.outcome }}" == "success" && "${{ steps.strict_pr.outcome }}" == "success" ]]; then
+            echo "✅ **Strict PR and release**: Created" >> $GITHUB_STEP_SUMMARY
+          else
+            echo "❌ **Strict PR and release**: Failed - Manual action required (repo + PC_STRICT_TOKEN)" >> $GITHUB_STEP_SUMMARY
           fi
 
           # Slack status
