@@ -65,6 +65,7 @@ To do so, please follow [this article](https://support.appsflyer.com/hc/en-us/ar
 | 7.0.3   |  7.0.3 |
 | 7.0.4   |  7.0.4 |
 | 7.1.0   |  7.1.0 |
+| 9.9.9   |  7.1.0 |
 
 ## <a id="cocoapods">  Adding The Connector To Your Project via Cocoapods: 
 Add to your Podfile and run `pod install`:

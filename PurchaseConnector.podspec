@@ -1,7 +1,7 @@
 Pod::Spec.new do |s|
 
     s.name             = 'PurchaseConnector'
-    s.version          = "7.1.0"
+    s.version          = "9.9.9"
     s.summary          = 'AppsFlyer iOS SDK ARS'
 
     s.description      = <<-DESC
